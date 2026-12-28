@@ -75,6 +75,7 @@ label.button:focus-within { outline: 3px solid var(--sky); }
 .tabs a { display: grid; justify-items: center; gap: 2px; padding: 9px 4px 8px; text-decoration: none; font: 600 .875rem/1.2 var(--sign); color: #c4d8cb; border-top: 4px solid transparent; }
 .tabs [aria-current] { color: #fff; border-color: var(--tangerine); }
 .offline { background: var(--marigold); padding: 8px 16px; text-align: center; font-weight: 600; }
+.update { background: #bfe5f3; padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; font-weight: 600; }
 main { max-width: 1152px; margin: 0 auto; padding: 16px; }
 main > h1 { margin: 8px 0 16px; }
 .toasts { position: fixed; left: 16px; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 20; display: grid; justify-items: center; pointer-events: none; }

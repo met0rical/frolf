@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from '../vendor/preact.js';
 import { gpsMarks, markChanges } from './gps.js';
+import { VERSION } from './version.js'; // made by the server
 
 // One object holds everything the pages show. The server sends the whole
 // tournament each time, which is small, so there is nothing to merge.
@@ -8,6 +9,7 @@ export const store = {
   data: null,          // the tournament being looked at
   auth: 'loading',     // loading | out | in
   online: true,
+  outdated: false,     // the server has a newer version of the app than this page
   outbox: [],          // scores not yet confirmed by the server
   toast: null,
   dialog: null,
@@ -37,6 +39,8 @@ export async function api(method, path, body) {
     options.body = JSON.stringify(body ?? {});
   }
   const response = await fetch(path, options);
+  const version = response.headers.get('X-Frolf-Version');
+  if (version && (version !== VERSION) !== store.outdated) set({ outdated: version !== VERSION });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(result.error || 'The server did not answer properly. Try again.');
@@ -80,6 +84,19 @@ export async function refresh() {
       set({ online: false, data: saved, auth: saved ? 'in' : 'out' });
     }
   }
+}
+
+/** Fetches every file afresh, past any saved copies, then reopens the page. */
+export async function updateApp() {
+  try {
+    const files = await api('GET', '/api/files');
+    const got = await Promise.all(files.map((file) => fetch(file, { cache: 'reload' })));
+    if (!got.every((response) => response.ok)) throw new Error();
+    await Promise.all(got.map((response) => response.blob()));
+  } catch {
+    return toast('Could not get the new version. Try again when you have signal.', true);
+  }
+  location.reload();
 }
 
 function listen() {

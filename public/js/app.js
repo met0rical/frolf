@@ -1,5 +1,5 @@
 import { html, render, useEffect, useRef, useState } from '../vendor/preact.js';
-import { useStore, start, openTournament } from './store.js';
+import { useStore, start, openTournament, updateApp } from './store.js';
 import { Disc, Icon } from './art.js';
 import { Welcome } from './views/welcome.js';
 import { Board } from './views/board.js';
@@ -32,7 +32,7 @@ function App() {
   useEffect(() => { if (data) document.title = `${data.event.name} · Frolf`; }, [data?.event.name]);
 
   if (auth === 'loading') return null;
-  if (auth === 'out' || !data) return html`<${Welcome} code=${route[0] === 'join' ? route[1] : ''} online=${store.online}/><${Overlays} ...${store}/>`;
+  if (auth === 'out' || !data) return html`<${UpdateNotice} ...${store}/><${Welcome} code=${route[0] === 'join' ? route[1] : ''} online=${store.online}/><${Overlays} ...${store}/>`;
 
   const page = route[0] === 'join' ? '' : route[0];
   const Page = PAGES[page] ?? Board;
@@ -51,12 +51,21 @@ function App() {
       </nav>
       <a class="me" href="#/me" aria-label=${`${me.name}, your account`}><${Disc} ...${me} size=${38}/></a>
     </header>
+    <${UpdateNotice} ...${store}/>
     ${(!store.online || store.outbox.length > 0) && html`<p class="offline" role="status">
       ${store.outbox.length > 0
         ? `${store.outbox.length} ${store.outbox.length === 1 ? 'change is' : 'changes are'} saved on this phone and will send when you have signal.`
         : 'No connection. Showing the last scores we had.'}</p>`}
     <main class=${`page-${page || 'board'}`}><${Page} key=${`${data.id}-${page}`} data=${data} me=${me} route=${route.slice(1)}/></main>
     <${Overlays} ...${store}/>`;
+}
+
+function UpdateNotice({ outdated, online }) {
+  const [busy, setBusy] = useState(false);
+  if (!outdated || !online) return null;
+  const update = async () => { setBusy(true); await updateApp(); setBusy(false); };
+  return html`<div class="update" role="status"><span>You're using an old version of Frolf.</span>
+    <button class="primary" disabled=${busy} onClick=${update}>${busy ? 'Updating' : 'Update now'}</button></div>`;
 }
 
 function Overlays({ toast, dialog }) {

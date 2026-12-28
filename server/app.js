@@ -22,21 +22,23 @@ const HEADERS = {
 };
 const MAX_IMAGE = 15 * 1024 * 1024;
 
+const hash = (data) => createHash('sha256').update(data).digest('hex');
+
 /** Every static file is read once at startup, so a request can never reach outside public/. */
 function loadStatic() {
   const files = new Map();
+  const add = (path, body, type) => files.set(path, { body, type, etag: `"${hash(body).slice(0, 20)}"` });
   for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
     const body = readFileSync(path);
-    files.set('/' + relative(PUBLIC, path).split(sep).join('/'), {
-      body,
-      type: TYPES[extname(path)] || 'application/octet-stream',
-      etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"`,
-    });
+    add('/' + relative(PUBLIC, path).split(sep).join('/'), body, TYPES[extname(path)] || 'application/octet-stream');
   }
+  // Changes whenever any file does. Pages compare theirs with the one sent with every API answer.
+  const version = hash([...files].map(([path, file]) => path + file.etag).sort().join('\n')).slice(0, 8);
+  add('/js/version.js', Buffer.from(`export const VERSION = '${version}';\n`), TYPES['.js']);
   files.set('/', files.get('/index.html'));
-  return files;
+  return { files, version };
 }
 
 async function readBody(req, limit) {
@@ -70,7 +72,7 @@ function imageType(bytes) {
 }
 
 export function createApp({ db, dataDir, trustProxy = false }) {
-  const files = loadStatic();
+  const { files, version } = loadStatic();
   const streams = new Set();
   const imagePath = (version) => join(dataDir, `course-${version}`);
   const byName = auth.createLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
@@ -470,11 +472,14 @@ export function createApp({ db, dataDir, trustProxy = false }) {
     if (!pathname.startsWith('/api/')) {
       const file = files.get(pathname);
       if (!file || !['GET', 'HEAD'].includes(req.method)) throw new HttpError(404, 'Not found.');
-      const headers = { ...HEADERS, 'Content-Type': file.type, 'Cache-Control': 'no-cache', ETag: file.etag };
-      if (req.headers['if-none-match'] === file.etag) return res.writeHead(304, headers).end();
+      // "private" stops a proxy such as Cloudflare keeping old files after an update.
+      const headers = { ...HEADERS, 'Content-Type': file.type, 'Cache-Control': 'private, no-cache', ETag: file.etag };
+      // A proxy that compresses the file marks its tag as weak.
+      if (req.headers['if-none-match']?.replace(/^W\//, '') === file.etag) return res.writeHead(304, headers).end();
       return res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : file.body);
     }
 
+    res.setHeader('X-Frolf-Version', version);
     const ids = [...pathname.matchAll(/\/(\d+)(?=\/|$)/g)].map((m) => Number(m[1]));
     const route = `${req.method} ${pathname.replace(/\/\d+(?=\/|$)/g, '/:id')}`;
     let handler = Object.hasOwn(open, route) && open[route];

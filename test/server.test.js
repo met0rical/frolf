@@ -297,3 +297,17 @@ test('a database from before GPS marks still opens', async (t) => {
   assert.deepEqual(db.all('SELECT * FROM shots'), []);
   db.close();
 });
+
+test('pages can tell when they are out of date', async (t) => {
+  const { origin, client } = await setup(t);
+  const [, version] = (await (await fetch(`${origin}/js/version.js`)).text()).match(/^export const VERSION = '([0-9a-f]{8})';/);
+  // Sent with every answer, so it works logged out as well.
+  assert.equal((await client()('GET', '/api/welcome')).headers.get('x-frolf-version'), version);
+  assert.equal((await client()('GET', '/api/state')).headers.get('x-frolf-version'), version);
+  assert.ok((await client()('GET', '/api/files')).body.includes('/js/version.js'));
+  const file = await fetch(`${origin}/js/app.js`);
+  assert.equal(file.headers.get('cache-control'), 'private, no-cache');
+  for (const tag of [file.headers.get('etag'), `W/${file.headers.get('etag')}`]) {
+    assert.equal((await fetch(`${origin}/js/app.js`, { headers: { 'if-none-match': tag } })).status, 304);
+  }
+});

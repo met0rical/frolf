@@ -7,7 +7,7 @@ Live scoring for a friendly disc golf tournament. Friends log in on their phones
 You need Docker with Compose.
 
 ```sh
-git clone https://github.com/met0rical/frolf.git
+git clone https://github.com/met0rical/frolf.git   # private repo: log in with a GitHub token when asked
 cd frolf
 docker compose up -d --build
 docker compose logs frolf

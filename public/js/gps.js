@@ -1,7 +1,7 @@
 // Working out throws from GPS spots. Shared by the pages, the server and the tests.
 //
-// A player's throws on a hole are a list of spots: the tee first, then where
-// each throw came to rest. The last one has `holed` set once it is in the basket.
+// Only the first throw on a competition hole is tracked. It is a list of up to
+// two spots: the tee, then where the disc landed, with `holed` set for an ace.
 // A spot is { lat, lng, acc, at }, where acc is how far out it may be in metres.
 
 const RADIUS = 6371008.8;
@@ -16,10 +16,8 @@ export function metresBetween(a, b) {
 
 const between = (a, b) => ({ metres: metresBetween(a, b), gps: Math.hypot(a.acc, b.acc) });
 
-/** The length of each throw, and how far out it may be. */
-export const throwLengths = (spots) => spots.slice(1).map((spot, i) => between(spots[i], spot));
-
-export const isHoled = (spots) => spots.length > 1 && !!spots.at(-1).holed;
+/** The length of the first throw, and how far out it may be. */
+export const throwLength = ([tee, disc]) => (disc ? between(tee, disc) : null);
 
 /** What the tee shot is worth in each competition on this hole. */
 export function gpsMarks(hole, spots) {
@@ -31,11 +29,9 @@ export function gpsMarks(hole, spots) {
     if (drive.metres <= 400) marks.ld = drive;
   }
   if (hole.ctp) {
-    // The organiser's basket position comes first, so everyone is measured to the same point.
-    const basket = hole.pin ?? (isHoled(spots) ? spots.at(-1) : null);
     if (disc.holed) marks.ctp = { metres: 0, gps: 0 };
-    else if (basket) {
-      const left = between(disc, basket);
+    else if (hole.pin) {
+      const left = between(disc, hole.pin);
       if (left.metres <= 400) marks.ctp = left;
     }
   }
@@ -43,11 +39,11 @@ export function gpsMarks(hole, spots) {
 }
 
 /**
- * Which competition marks to change when a player's spots change. Marks that
- * come out the same are left out, so one the player has cleared stays cleared.
+ * Which competition marks to change, given what gpsMarks said before and after.
+ * Marks that come out the same are left out, so one the player has cleared
+ * stays cleared.
  */
-export function markChanges(hole, before, after) {
-  const [was, now] = [gpsMarks(hole, before), gpsMarks(hole, after)];
+export function markChanges(was, now) {
   return ['ctp', 'ld']
     .filter((kind) => was[kind]?.metres !== now[kind]?.metres)
     .map((kind) => ({ kind, mark: now[kind] ?? null }));
@@ -58,7 +54,7 @@ export function markChanges(hole, before, after) {
  * turned and stretched to make the real tee and basket land on the drawn ones.
  */
 export function trackOnMap(hole, spots) {
-  const basket = isHoled(spots) ? spots.at(-1) : hole.pin;
+  const basket = spots[1]?.holed ? spots[1] : hole.pin;
   if (!spots.length || !basket) return [];
   const [origin] = spots;
   const flat = (s) => [rad(s.lng - origin.lng) * Math.cos(rad(origin.lat)) * RADIUS, -rad(s.lat - origin.lat) * RADIUS];

@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from '../vendor/preact.js';
-import { markChanges } from './gps.js';
+import { gpsMarks, markChanges } from './gps.js';
 
 // One object holds everything the pages show. The server sends the whole
 // tournament each time, which is small, so there is nothing to merge.
@@ -144,7 +144,7 @@ const keyOf = (type, b) => [type, b.userId, b.round, b.holeId, b.kind].join(':')
 
 export function saveScore(body) { queue('scores', body); }
 export function saveEntry(body) { queue('entries', body); }
-/** Your throws on a hole, as a list of GPS spots, or null to clear them. */
+/** Your first throw on a hole, as a list of GPS spots, or null to clear it. */
 export function saveShots(body) { queue('shots', body); }
 
 function queue(type, body) {
@@ -198,7 +198,7 @@ function applyOp(data, { type, body, at }) {
 function gpsEntries({ holes, entries }, { userId, round, holeId, spots }, before, at) {
   const hole = holes.find((h) => h.id === holeId);
   if (!hole) return entries;
-  return markChanges(hole, before, spots ?? []).reduce((rows, { kind, mark }) => {
+  return markChanges(gpsMarks(hole, before), gpsMarks(hole, spots ?? [])).reduce((rows, { kind, mark }) => {
     const mine = (e) => e.userId === userId && e.round === round && e.holeId === holeId && e.kind === kind;
     const old = rows.find(mine);
     if (old && old.gps == null) return rows; // measured by hand

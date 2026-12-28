@@ -149,12 +149,13 @@ export function openDb(dataDir, { joinCode } = {}) {
       store.all('SELECT * FROM holes WHERE tournament_id = ? ORDER BY number', tournamentId).map(({ shape, tournament_id, ...hole }) => ({
         ...hole, ctp: !!hole.ctp, ld: !!hole.ld, ...JSON.parse(shape),
       })),
-    /** Replaces the course. Holes keep their scores as long as their id is sent back. */
+    /**
+     * Replaces the course. Holes keep their scores as long as their id is sent back.
+     * Call it inside a transaction.
+     */
     saveCourse(id, { holes, features, height }) {
-      store.transaction(() => {
-        saveHoles(id, holes);
-        store.saveMap(id, { ...store.tournament(id).map, features, height });
-      });
+      saveHoles(id, holes);
+      store.saveMap(id, { ...store.tournament(id).map, features, height });
     },
     close: () => db.close(),
   };

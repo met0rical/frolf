@@ -181,9 +181,9 @@ aside .panel h2 { margin: 0; }
 
 /* GPS throws */
 .throws-gps { margin-bottom: 14px; }
-.throws-gps li { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.throws-gps li span { flex: 1; }
-.throws-gps li .num { font: 700 1.2rem/1 var(--sign); }
+.throws-gps .thrown { display: flex; align-items: baseline; gap: 10px; color: inherit; }
+.thrown span { flex: 1; }
+.thrown .num { font: 700 1.2rem/1 var(--sign); }
 .locate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .locate > button:only-child, .locate > button:has(+ .error) { flex: 1 1 100%; min-height: 54px; }
 .pin { display: grid; gap: 8px; }

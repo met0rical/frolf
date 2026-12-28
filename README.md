@@ -33,13 +33,13 @@ Put these in a file called `.env` next to `compose.yaml` if you need them.
 | `TRUST_PROXY` | `true` when a reverse proxy or tunnel is the only way in, so login limits count each visitor separately. |
 | `TUNNEL_TOKEN` | Token for the optional Cloudflare Tunnel. |
 
-## Track throws with GPS
+## Track the first throw with GPS
 
-On the Score page, players can tap at the tee, at their disc after each throw, and at the basket. Frolf shows how far each throw went and fills in their score, their longest drive and their closest to the pin.
+On holes with longest drive or closest to the pin, players can tap at the tee and again where their first throw landed. Frolf works out the distance and fills in the competition.
 
 - The browser asks for permission the first time. It needs **Precise Location**, and the site must be opened over HTTPS.
 - Phones are usually within 3 to 10 metres, so GPS marks are shown as approximate. Measure close ones: a distance typed in by hand always replaces a GPS one.
-- For closest to the pin, stand at the basket and mark it under **Organise > Course**. Without that, a player's mark appears once they tap at the basket.
+- For closest to the pin, stand at the basket and mark it under **Organise > Course**. Until then GPS cannot give a closest to the pin distance. Throws already tracked are filled in when you save it.
 - Location is only read when someone taps. Other players see distances, never positions.
 
 ## Reach it from the course

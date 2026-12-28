@@ -1,7 +1,7 @@
 import { html, useEffect, useRef, useState } from '../../vendor/preact.js';
-import { ask, saveScore, saveShots } from '../store.js';
+import { saveScore, saveShots } from '../store.js';
 import { distanceText } from '../scoring.js';
-import { isHoled, throwLengths } from '../gps.js';
+import { throwLength } from '../gps.js';
 import { locate } from '../locate.js';
 
 /** A button that finds the player, then hands over the spot. */
@@ -34,31 +34,24 @@ export function LocateButton({ label, onSpot, disabled, look = 'primary' }) {
     ${problem && html`<p class="error" role="alert">${problem}</p>`}</div>`;
 }
 
-/** Marks each of your own throws with GPS as you walk the hole. */
+/** Marks your own first throw with GPS, on holes with a competition. */
 export function Throws({ hole, round, me, units, spots, strokes }) {
   const save = (next) => saveShots({ userId: me.id, round, holeId: hole.id, spots: next });
-  const holed = isHoled(spots);
-  const lengths = throwLengths(spots);
-  const score = (throws) => saveScore({ userId: me.id, round, holeId: hole.id, strokes: throws });
-  const add = (spot) => {
-    const next = [...spots, spot];
-    save(next);
-    if (spot.holed && !strokes) score(next.length - 1);
+  const [tee, disc] = spots;
+  const length = throwLength(spots);
+  const ace = (spot) => {
+    save([tee, { ...spot, holed: true }]);
+    if (!strokes) saveScore({ userId: me.id, round, holeId: hole.id, strokes: 1 });
   };
-  const restart = async () => {
-    if (await ask({ title: 'Clear your throws?', body: `This removes the GPS spots you marked on hole ${hole.number}. Your score stays.`, action: 'Clear throws' })) save(null);
-  };
-  return html`<section class="panel throws-gps"><h2>Track your throws</h2>
-    ${spots.length === 0 && html`<p>Tap at the tee, at your disc after each throw, and at the basket. Your browser will ask for your location: choose to allow it, with Precise Location on. It is only checked when you tap, and other players see distances, not where you were.</p>`}
-    ${lengths.length > 0 && html`<ol>${lengths.map((t, i) => html`<li key=${i}><span>Throw ${i + 1}${spots[i + 1].holed ? ', in the basket' : ''}</span>
-      <b class="num">${distanceText(t.metres, units)}</b><small>± ${distanceText(t.gps, units)}</small></li>`)}</ol>`}
-    ${spots.length === 0 ? html`<${LocateButton} key="tee" label="I'm at the tee" onSpot=${add}/>`
-      : !holed && spots.length <= 20 && html`<p>${spots.length === 1 ? 'Tee marked. Throw, then walk to your disc.' : 'Walk to your disc after your next throw.'}</p>
-        <${LocateButton} key=${`disc${spots.length}`} label=${`I'm at my disc (throw ${spots.length})`} onSpot=${add}/>
-        <${LocateButton} key=${`in${spots.length}`} look="quiet" label=${`It's in the basket (throw ${spots.length})`} onSpot=${(spot) => add({ ...spot, holed: true })}/>`}
-    ${holed && strokes !== spots.length - 1 && html`<p>You marked ${spots.length - 1} ${spots.length === 2 ? 'throw' : 'throws'}, but your score is ${strokes ?? 'not set'}. That is right if you had a penalty.</p>
-      <button class="quiet" onClick=${() => score(spots.length - 1)}>Change my score to ${spots.length - 1}</button>`}
-    ${spots.length > 0 && html`<div class="row"><button class="quiet" onClick=${() => save(spots.length > 1 ? spots.slice(0, -1) : null)}>Undo last spot</button>
-      ${spots.length > 1 && html`<button class="quiet" onClick=${restart}>Start again</button>`}</div>`}
+  const counts = [hole.ld && 'longest drive', hole.ctp && 'closest to the pin'].filter(Boolean).join(' and ');
+  return html`<section class="panel throws-gps"><h2>Track your first throw</h2>
+    ${!tee && html`<p>For ${counts}. Tap at the tee, then again at your disc. Your browser will ask for your location: choose to allow it, with Precise Location on. It is only checked when you tap, and other players see distances, not where you were.</p>
+      <${LocateButton} key="tee" label="I'm at the tee" onSpot=${(spot) => save([spot])}/>`}
+    ${tee && !disc && html`<p>Tee marked. Throw, then walk to your disc.</p>
+      <${LocateButton} key="disc" label="I'm at my disc" onSpot=${(spot) => save([tee, spot])}/>
+      <${LocateButton} key="ace" look="quiet" label="Ace! It's in the basket" onSpot=${ace}/>`}
+    ${disc && html`<p class="thrown"><span>${disc.holed ? 'Ace' : 'First throw'}</span> <b class="num">${distanceText(length.metres, units)}</b><small>± ${distanceText(length.gps, units)}</small></p>`}
+    ${disc && hole.ctp && !hole.pin && !disc.holed && html`<p>Your closest to the pin distance will appear once an organiser marks this basket's position. You can also measure it and type it in below.</p>`}
+    ${tee && html`<div class="row"><button class="quiet" onClick=${() => save(disc ? [tee] : null)}>${disc ? 'Mark my disc again' : 'Mark the tee again'}</button></div>`}
   </section>`;
 }

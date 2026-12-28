@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as auth from './auth.js';
 import * as check from './validate.js';
 import { newEvent, newJoinCode } from './db.js';
-import { markChanges } from '../public/js/gps.js';
+import { gpsMarks, markChanges } from '../public/js/gps.js';
 
 const { HttpError, bad } = check;
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -128,6 +128,19 @@ export function createApp({ db, dataDir, trustProxy = false }) {
         tournamentId, userId, userId);
     }
   });
+
+  /** Writes GPS marks for a player's throw, leaving any measured by hand alone. */
+  const saveMarks = ({ user_id, round, hole_id, at }, changes) => {
+    const key = [user_id, round, hole_id];
+    for (const { kind, mark } of changes) {
+      if (mark) {
+        db.run(
+          `INSERT INTO entries (user_id, round, hole_id, kind, metres, gps, by_id, at) VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT DO UPDATE SET metres=excluded.metres, gps=excluded.gps, by_id=excluded.by_id, at=excluded.at
+           WHERE gps IS NOT NULL`, ...key, kind, mark.metres, mark.gps, user_id, at);
+      } else db.run('DELETE FROM entries WHERE user_id=? AND round=? AND hole_id=? AND kind=? AND gps IS NOT NULL', ...key, kind);
+    }
+  };
 
   // Tournaments copied from one another share an image file, so it is only
   // deleted once no tournament uses it.
@@ -304,12 +317,13 @@ export function createApp({ db, dataDir, trustProxy = false }) {
       }
       changed();
     },
-    // Your own throws, marked by GPS. They fill in the competitions unless a
-    // mark was measured by hand.
+    // Your own first throw, marked by GPS. It fills in the competitions unless
+    // a mark was measured by hand.
     'PUT /api/shots': async (req, res, me) => {
       const body = await readJson(req);
       const { player: p, round, hole } = scoringTarget(me, body);
       if (p.id !== me.id) throw new HttpError(403, 'You can only track your own throws.');
+      if (body.spots !== null && !hole.ctp && !hole.ld) throw bad('That hole is not part of a competition.');
       const spots = body.spots === null ? [] : check.spots(body.spots);
       db.transaction(() => {
         const key = [p.id, round, hole.id];
@@ -320,14 +334,8 @@ export function createApp({ db, dataDir, trustProxy = false }) {
              ON CONFLICT DO UPDATE SET spots=excluded.spots, at=excluded.at`, ...key, JSON.stringify(spots), Date.now());
         } else db.run('DELETE FROM shots WHERE user_id=? AND round=? AND hole_id=?', ...key);
         const course = db.holes(hole.tournament_id).find((h) => h.id === hole.id);
-        for (const { kind, mark } of markChanges(course, before ? JSON.parse(before.spots) : [], spots)) {
-          if (mark) {
-            db.run(
-              `INSERT INTO entries (user_id, round, hole_id, kind, metres, gps, by_id, at) VALUES (?,?,?,?,?,?,?,?)
-               ON CONFLICT DO UPDATE SET metres=excluded.metres, gps=excluded.gps, by_id=excluded.by_id, at=excluded.at
-               WHERE gps IS NOT NULL`, ...key, kind, mark.metres, mark.gps, me.id, Date.now());
-          } else db.run('DELETE FROM entries WHERE user_id=? AND round=? AND hole_id=? AND kind=? AND gps IS NOT NULL', ...key, kind);
-        }
+        const was = gpsMarks(course, before ? JSON.parse(before.spots) : []);
+        saveMarks({ user_id: p.id, round, hole_id: hole.id, at: Date.now() }, markChanges(was, gpsMarks(course, spots)));
       });
       changed();
     },
@@ -389,7 +397,17 @@ export function createApp({ db, dataDir, trustProxy = false }) {
     'PUT /api/tournaments/:id/course': async (req, res, me, id) => {
       const course = check.course(await readJson(req));
       findTournament(id);
-      db.saveCourse(id, course);
+      db.transaction(() => {
+        const old = new Map(db.holes(id).map((h) => [h.id, h]));
+        db.saveCourse(id, course);
+        // Marking a basket, or making a hole a competition one, counts for throws already tracked.
+        for (const hole of db.holes(id).filter((h) => old.has(h.id))) {
+          for (const shot of db.all('SELECT * FROM shots WHERE hole_id=?', hole.id)) {
+            const spots = JSON.parse(shot.spots);
+            saveMarks(shot, markChanges(gpsMarks(old.get(hole.id), spots), gpsMarks(hole, spots)));
+          }
+        }
+      });
       changed();
     },
     'PUT /api/tournaments/:id/image': async (req, res, me, id) => {

@@ -236,25 +236,49 @@ test('GPS throws fill in the competitions, and a measured mark beats them', asyn
   assert.deepEqual(await marks(), [['ctp', 18, false], ['ld', 70, true]]);
   // A cleared mark stays cleared as the rest of the hole is tracked.
   await ann.call('PUT', '/api/entries', { ...key, kind: 'ld', metres: null });
-  await shots([north(0), north(70), north(100, { holed: true })]);
+  await shots([north(0), north(70)]);
   assert.deepEqual(await marks(), [['ctp', 18, false]]);
-  assert.equal((await ann.state()).shots[0].spots.length, 3);
+  assert.equal((await ann.state()).shots[0].spots.length, 2);
   await shots(null);
   assert.deepEqual([(await ann.state()).shots, await marks()], [[], [['ctp', 18, false]]]);
+});
+
+test('marking the basket later fills in throws already tracked', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { id, holes, map } = await ann.state();
+  const save = async (extra) => assert.equal((await ann.call('PUT', `/api/tournaments/${id}/course`,
+    { height: map.height, features: [], holes: holes.map((h, i) => (i ? h : { ...h, ctp: true, ld: false, ...extra })) })).status, 200);
+  await save({});
+  const key = { round: 1, holeId: holes[0].id };
+  for (const p of [ann, bo]) await p.call('PUT', '/api/shots', { ...key, userId: p.id, spots: [north(0), north(80)] });
+  await bo.call('PUT', '/api/entries', { ...key, userId: bo.id, kind: 'ctp', metres: 18 });
+  const marks = async () => (await ann.state()).entries.map((e) => [e.userId, Math.round(e.metres)]).sort();
+  assert.deepEqual(await marks(), [[bo.id, 18]]);
+  await save({ pin: north(100) });
+  assert.deepEqual(await marks(), [[ann.id, 20], [bo.id, 18]].sort());
+  // Saving again brings nothing back that has been cleared.
+  await ann.call('PUT', '/api/entries', { ...key, userId: ann.id, kind: 'ctp', metres: null });
+  await save({ pin: north(100) });
+  assert.deepEqual(await marks(), [[bo.id, 18]]);
 });
 
 test('throws are private, and bad spots are refused', async (t) => {
   const { join } = await setup(t);
   const ann = await join('Ann');
   const bo = await join('Bo');
-  const { id, holes } = await bo.state();
+  const { id, holes: all } = await bo.state();
+  const holes = all.filter((h) => h.ctp || h.ld);
+  const plain = all.find((h) => !h.ctp && !h.ld);
+  assert.equal((await bo.call('PUT', '/api/shots', { userId: bo.id, round: 1, holeId: plain.id, spots: [north(0)] })).status, 400);
   const put = async (who, userId, spots) => (await who.call('PUT', '/api/shots', { userId, round: 1, holeId: holes[0].id, spots })).status;
   assert.equal(await put(bo, bo.id, [north(0), north(60)]), 200);
   assert.equal((await bo.state()).shots.length, 1);
   assert.equal((await ann.state()).shots.length, 0);
   assert.ok(!JSON.stringify(await ann.state()).includes('153.117'));
   assert.equal(await put(ann, bo.id, [north(0)]), 403);
-  for (const spots of [[], 'x', [null], [{ ...north(0), lat: 91 }], [{ ...north(0), acc: 5000 }], [north(0, { holed: true })], [north(0), north(9, { holed: true }), north(9)]]) {
+  for (const spots of [[], 'x', [null], [{ ...north(0), lat: 91 }], [{ ...north(0), acc: 5000 }], [north(0, { holed: true })], [north(0), north(9), north(9)]]) {
     assert.equal(await put(bo, bo.id, spots), 400, JSON.stringify(spots));
   }
   await ann.call('DELETE', `/api/tournaments/${id}/scores`);

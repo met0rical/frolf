@@ -6,12 +6,12 @@ import { CourseMap } from '../course-map.js';
 import { Scorecard } from './board.js';
 import { CardPicker } from './me.js';
 import { Throws } from './throws.js';
-import { isHoled, trackOnMap } from '../gps.js';
+import { trackOnMap } from '../gps.js';
 
-/** The hole to open on: one with throws still being tracked, or the first gap after the last hole this player scored. */
+/** The hole to open on: one with a tracked throw but no score yet, or the first gap after the last hole this player scored. */
 function nextHole(data, userId, round) {
   const scored = (holeId) => data.scores.some((s) => s.userId === userId && s.round === round && s.holeId === holeId);
-  const open = (data.shots ?? []).filter((s) => s.userId === userId && s.round === round && !isHoled(s.spots) && !scored(s.holeId));
+  const open = (data.shots ?? []).filter((s) => s.userId === userId && s.round === round && !scored(s.holeId));
   const current = open.length ? data.holes.findIndex((h) => h.id === open.reduce((a, b) => (b.at > a.at ? b : a)).holeId) : -1;
   if (current >= 0) return current;
   const mine = data.scores.filter((s) => s.userId === userId && s.round === round);
@@ -66,7 +66,7 @@ export function Score({ data, me, route }) {
         ${players.map((p) => html`<${Stepper} key=${p.id} player=${p} strokes=${strokesFor(p.id)} par=${hole.par} disabled=${locked}
           onChange=${(strokes) => saveScore({ userId: p.id, round, holeId: hole.id, strokes })}/>`)}
       </ul>
-      ${mine && !locked && html`<${Throws} key=${`gps${hole.id}${round}`} ...${{ hole, round, me, spots }} units=${event.units} strokes=${strokesFor(me.id)}/>`}
+      ${mine && !locked && (hole.ctp || hole.ld) && html`<${Throws} key=${`gps${hole.id}${round}`} ...${{ hole, round, me, spots }} units=${event.units} strokes=${strokesFor(me.id)}/>`}
       ${['ctp', 'ld'].filter((kind) => hole[kind]).map((kind) => html`<${CompEntry} key=${`${kind}${hole.id}${round}`} ...${{ data, kind, hole, round, players, locked }}/>`)}
       <button class="primary next" onClick=${() => go(1)}>Next: hole ${holes[(index + 1) % holes.length].number}</button>
       ${!alone && players.length === 1 && !locked && html`<div class="panel">
@@ -74,7 +74,7 @@ export function Score({ data, me, route }) {
         <${CardPicker} label="Your card" value=${me.card} onChange=${(card) => act('PUT', `/api/tournaments/${data.id}/me`, { card }, 'Saved')}/></div>`}
     </section>
     <aside class="stack">
-      <div class="map-frame square"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${hole.id} selected=${hole.id} track=${mine ? trackOnMap(hole, spots) : []} label=${`Map of hole ${hole.number}`}/></div>
+      <div class="map-frame square"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${hole.id} selected=${hole.id} track=${mine && (hole.ctp || hole.ld) ? trackOnMap(hole, spots) : []} label=${`Map of hole ${hole.number}`}/></div>
       <div class="hole-dots" role="group" aria-label="Holes">${holes.map((h, i) => html`<button key=${h.id} aria-label=${`Hole ${h.number}`} aria-pressed=${h.id === hole.id}
         class=${players.every((p) => data.scores.some((s) => s.userId === p.id && s.holeId === h.id && s.round === round)) ? 'done' : ''} onClick=${() => setIndex(i)}>${h.number}</button>`)}</div>
       ${players.map((p) => html`<div key=${p.id} class="mini-card"><h3><${Disc} ...${p} size=${24}/>${p.name}</h3><${Scorecard} data=${data} userId=${p.id} round=${round}/></div>`)}

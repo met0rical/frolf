@@ -49,13 +49,13 @@ export function spot(value, label) {
   };
 }
 
-/** A player's throws on a hole: the tee, then where each throw landed. */
+/** A player's first throw on a hole: the tee, then where the disc landed. */
 export function spots(value) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 21) throw bad('Throws need 1 to 21 spots.');
+  if (!Array.isArray(value) || value.length < 1 || value.length > 2) throw bad('A throw needs a tee and a landing spot.');
   return value.map((s, i) => {
     const clean = spot(s, `Spot ${i + 1}`);
     if (s.holed !== true) return clean;
-    if (i === 0 || i !== value.length - 1) throw bad('Only the last throw can be in the basket.');
+    if (i === 0) throw bad('The tee cannot be in the basket.');
     return { ...clean, holed: true };
   });
 }

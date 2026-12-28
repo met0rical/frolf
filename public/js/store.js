@@ -1,4 +1,5 @@
 import { useEffect, useReducer } from '../vendor/preact.js';
+import { markChanges } from './gps.js';
 
 // One object holds everything the pages show. The server sends the whole
 // tournament each time, which is small, so there is nothing to merge.
@@ -143,6 +144,8 @@ const keyOf = (type, b) => [type, b.userId, b.round, b.holeId, b.kind].join(':')
 
 export function saveScore(body) { queue('scores', body); }
 export function saveEntry(body) { queue('entries', body); }
+/** Your throws on a hole, as a list of GPS spots, or null to clear them. */
+export function saveShots(body) { queue('shots', body); }
 
 function queue(type, body) {
   const key = keyOf(type, body);
@@ -182,10 +185,26 @@ async function flush() {
 function applyOp(data, { type, body, at }) {
   if (!data) return data;
   const key = keyOf(type, body);
-  const rows = data[type].filter((row) => keyOf(type, row) !== key);
-  const empty = type === 'scores' ? body.strokes === null : body.metres === null;
+  const all = data[type] ?? []; // data saved by an older version has no shots
+  const rows = all.filter((row) => keyOf(type, row) !== key);
+  const empty = body[{ scores: 'strokes', entries: 'metres', shots: 'spots' }[type]] === null;
   if (!empty) rows.push({ ...body, at });
-  return { ...data, [type]: rows };
+  const next = { ...data, [type]: rows };
+  if (type !== 'shots') return next;
+  return { ...next, entries: gpsEntries(data, body, all.find((row) => keyOf(type, row) === key)?.spots ?? [], at) };
+}
+
+/** The competition marks after your throws change, the same way the server does it. */
+function gpsEntries({ holes, entries }, { userId, round, holeId, spots }, before, at) {
+  const hole = holes.find((h) => h.id === holeId);
+  if (!hole) return entries;
+  return markChanges(hole, before, spots ?? []).reduce((rows, { kind, mark }) => {
+    const mine = (e) => e.userId === userId && e.round === round && e.holeId === holeId && e.kind === kind;
+    const old = rows.find(mine);
+    if (old && old.gps == null) return rows; // measured by hand
+    const rest = rows.filter((e) => !mine(e));
+    return mark ? [...rest, { userId, round, holeId, kind, ...mark, at }] : rest;
+  }, entries);
 }
 const withOutbox = (data) => store.outbox.reduce(applyOp, data);
 

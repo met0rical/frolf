@@ -179,6 +179,16 @@ aside .panel h2 { margin: 0; }
 
 @media (max-width: 480px) { .measure { gap: 6px; } .measure .disc { display: none; } .measure input { width: 56px; } .measure button { padding-inline: 10px; } }
 
+/* GPS throws */
+.throws-gps { margin-bottom: 14px; }
+.throws-gps li { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.throws-gps li span { flex: 1; }
+.throws-gps li .num { font: 700 1.2rem/1 var(--sign); }
+.locate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.locate > button:only-child, .locate > button:has(+ .error) { flex: 1 1 100%; min-height: 54px; }
+.pin { display: grid; gap: 8px; }
+.pin p { color: var(--muted); }
+
 /* Course */
 .map-frame { position: relative; border-radius: 18px; overflow: hidden; background: #8fbf6a; }
 .course { display: block; width: 100%; height: auto; font-family: var(--sign); user-select: none; -webkit-user-select: none; }

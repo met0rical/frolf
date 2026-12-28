@@ -53,7 +53,7 @@ function App() {
     </header>
     ${(!store.online || store.outbox.length > 0) && html`<p class="offline" role="status">
       ${store.outbox.length > 0
-        ? `${store.outbox.length} ${store.outbox.length === 1 ? 'score is' : 'scores are'} saved on this phone and will send when you have signal.`
+        ? `${store.outbox.length} ${store.outbox.length === 1 ? 'change is' : 'changes are'} saved on this phone and will send when you have signal.`
         : 'No connection. Showing the last scores we had.'}</p>`}
     <main class=${`page-${page || 'board'}`}><${Page} key=${`${data.id}-${page}`} data=${data} me=${me} route=${route.slice(1)}/></main>
     <${Overlays} ...${store}/>`;

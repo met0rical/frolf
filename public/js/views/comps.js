@@ -1,13 +1,13 @@
 import { html } from '../../vendor/preact.js';
 import { act, ask } from '../store.js';
-import { competitions, distanceText } from '../scoring.js';
+import { competitions, distanceText, markText } from '../scoring.js';
 import { Basket, Disc, Icon } from '../art.js';
 
 export function Comps({ data, me }) {
   const { units } = data.event;
   const boards = ['ctp', 'ld'].flatMap((kind) => competitions(data, kind).map((b) => ({ ...b, kind })));
   const remove = async (row, kind, hole) => {
-    if (await ask({ title: `Delete ${row.user.name}'s mark?`, body: `This removes ${distanceText(row.metres, units, kind === 'ctp')} on hole ${hole.number}.`, action: 'Delete mark' })) {
+    if (await ask({ title: `Delete ${row.user.name}'s mark?`, body: `This removes ${markText(row, kind, units)} on hole ${hole.number}.`, action: 'Delete mark' })) {
       act('PUT', '/api/entries', { userId: row.userId, round: row.round, holeId: hole.id, kind, metres: null }, 'Deleted');
     }
   };
@@ -21,8 +21,8 @@ export function Comps({ data, me }) {
         ${rows.length === 0 && html`<p class="comp-empty">Nobody has set a mark yet. Add yours on the Score page when you play hole ${hole.number}.</p>`}
         <ol>${rows.map((r) => html`<li key=${r.userId} class=${r.position === 1 ? 'first' : ''}>
           <span class="pos">${r.position}</span><${Disc} ...${r.user} size=${34}/>
-          <span class="comp-who"><b>${r.user.name}</b><i class="reach" style=${{ width: `${(r.metres / far) * 100}%` }}/></span>
-          <b class="num">${distanceText(r.metres, units, kind === 'ctp')}</b>
+          <span class="comp-who"><b>${r.user.name}</b>${r.gps != null && html`<small>GPS${r.gps ? `, within ${distanceText(r.gps, units)}` : ''}</small>`}<i class="reach" style=${{ width: `${(r.metres / far) * 100}%` }}/></span>
+          <b class="num">${markText(r, kind, units)}</b>
           ${me.admin && html`<button class="icon" aria-label=${`Delete ${r.user.name}'s mark`} onClick=${() => remove(r, kind, hole)}><${Icon} name="close" size=${18}/></button>`}
         </li>`)}</ol></section>`;
     })}</div>`;

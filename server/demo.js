@@ -27,7 +27,7 @@ function fill(tournamentId, scoresFor) {
       db.run('INSERT INTO scores VALUES (?,1,?,?,?,?)', id, holes[h].id, strokes, id, now - (20 - h) * 600_000 + p * 9000));
   });
   const mark = (hole, kind, list) => list.forEach(([id, metres], i) =>
-    db.run('INSERT INTO entries VALUES (?,1,?,?,?,?,?)', id, holes[hole].id, kind, metres, id, now - 900_000 + i * 30_000));
+    db.run('INSERT INTO entries (user_id, round, hole_id, kind, metres, by_id, at) VALUES (?,1,?,?,?,?,?)', id, holes[hole].id, kind, metres, id, now - 900_000 + i * 30_000));
   mark(2, 'ctp', [[1, 6.4], [2, 2.36], [5, 3.81], [6, 8.1], [8, 5.05]]);
   mark(5, 'ld', [[1, 104], [2, 97], [3, 118.5], [4, 91]]);
 }

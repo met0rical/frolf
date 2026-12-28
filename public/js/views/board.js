@@ -1,5 +1,5 @@
 import { html, useLayoutEffect, useRef, useState } from '../../vendor/preact.js';
-import { competitions, distanceText, highlights, leaderboard, resultName, toParText } from '../scoring.js';
+import { competitions, highlights, leaderboard, markText, resultName, toParText } from '../scoring.js';
 import { Disc, Flight } from '../art.js';
 import { longDate } from './welcome.js';
 
@@ -91,7 +91,7 @@ export function Board({ data, me }) {
           ${leads.map(({ kind, hole, rows: [top] }) => html`<a key=${`${kind}${hole.id}`} href="#/comps">
             <span class="hole-dot">${hole.number}</span>
             <span><b>${kind === 'ctp' ? 'Closest to the pin' : 'Longest drive'}</b><small>${top ? top.user.name : 'Nobody yet'}</small></span>
-            <b class="num">${top ? distanceText(top.metres, event.units, kind === 'ctp') : ''}</b></a>`)}
+            <b class="num">${top ? markText(top, kind, event.units) : ''}</b></a>`)}
         </section>`}
         ${news.length > 0 && html`<section class="news"><h2>Highlights</h2><ul>
           ${news.map((n) => html`<li key=${`${n.kind}${n.user.id}${n.hole.id}${n.at}`}><${Disc} ...${n.user} size=${30}/>

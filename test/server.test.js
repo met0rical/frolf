@@ -211,3 +211,65 @@ test('static files cannot be used to read anything else', async (t) => {
   assert.equal((await fetch(`${origin}/`)).status, 200);
   for (const path of ['/../server/db.js', '/%2e%2e/package.json', '/server/db.js']) assert.equal((await fetch(origin + path)).status, 404);
 });
+
+const north = (metres, extra = {}) => ({ lat: -27.4975 + metres / 111195.08, lng: 153.117, acc: 3, at: 1, ...extra });
+
+test('GPS throws fill in the competitions, and a measured mark beats them', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const { id, holes, map } = await ann.state();
+  const course = { height: map.height, features: [], holes: holes.map((h, i) => ({ ...h, ctp: i === 0, ld: i === 0, ...(i === 0 && { pin: north(100) }) })) };
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/course`, course)).status, 200);
+  const hole = (await ann.state()).holes[0];
+  assert.equal(hole.pin.acc, 3);
+  const key = { userId: ann.id, round: 1, holeId: hole.id };
+  const shots = async (spots) => assert.equal((await ann.call('PUT', '/api/shots', { ...key, spots })).status, 200);
+  const marks = async () => (await ann.state()).entries.map((e) => [e.kind, Math.round(e.metres), e.gps !== null]).sort();
+
+  await shots([north(0)]);
+  assert.deepEqual(await marks(), []);
+  await shots([north(0), north(80)]);
+  assert.deepEqual(await marks(), [['ctp', 20, true], ['ld', 80, true]]);
+  // Measured by hand, so undoing or moving the throw leaves it alone.
+  await ann.call('PUT', '/api/entries', { ...key, kind: 'ctp', metres: 18 });
+  await shots([north(0), north(70)]);
+  assert.deepEqual(await marks(), [['ctp', 18, false], ['ld', 70, true]]);
+  // A cleared mark stays cleared as the rest of the hole is tracked.
+  await ann.call('PUT', '/api/entries', { ...key, kind: 'ld', metres: null });
+  await shots([north(0), north(70), north(100, { holed: true })]);
+  assert.deepEqual(await marks(), [['ctp', 18, false]]);
+  assert.equal((await ann.state()).shots[0].spots.length, 3);
+  await shots(null);
+  assert.deepEqual([(await ann.state()).shots, await marks()], [[], [['ctp', 18, false]]]);
+});
+
+test('throws are private, and bad spots are refused', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { id, holes } = await bo.state();
+  const put = async (who, userId, spots) => (await who.call('PUT', '/api/shots', { userId, round: 1, holeId: holes[0].id, spots })).status;
+  assert.equal(await put(bo, bo.id, [north(0), north(60)]), 200);
+  assert.equal((await bo.state()).shots.length, 1);
+  assert.equal((await ann.state()).shots.length, 0);
+  assert.ok(!JSON.stringify(await ann.state()).includes('153.117'));
+  assert.equal(await put(ann, bo.id, [north(0)]), 403);
+  for (const spots of [[], 'x', [null], [{ ...north(0), lat: 91 }], [{ ...north(0), acc: 5000 }], [north(0, { holed: true })], [north(0), north(9, { holed: true }), north(9)]]) {
+    assert.equal(await put(bo, bo.id, spots), 400, JSON.stringify(spots));
+  }
+  await ann.call('DELETE', `/api/tournaments/${id}/scores`);
+  assert.equal((await bo.state()).shots.length, 0);
+});
+
+test('a database from before GPS marks still opens', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'frolf-old-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  let db = openDb(dir);
+  db.run('ALTER TABLE entries DROP COLUMN gps');
+  db.run('DROP TABLE shots');
+  db.close();
+  db = openDb(dir);
+  assert.deepEqual(db.all('SELECT gps FROM entries'), []);
+  assert.deepEqual(db.all('SELECT * FROM shots'), []);
+  db.close();
+});

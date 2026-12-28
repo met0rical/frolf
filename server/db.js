@@ -62,7 +62,17 @@ const SCHEMA = `
     metres REAL NOT NULL,
     by_id INTEGER,
     at INTEGER NOT NULL,
+    gps REAL, -- how far out a GPS mark may be, or null for one measured by hand
     PRIMARY KEY (user_id, round, hole_id, kind)
+  );
+  -- Where a player's throws started and landed. See public/js/gps.js.
+  CREATE TABLE IF NOT EXISTS shots (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    round INTEGER NOT NULL,
+    hole_id INTEGER NOT NULL REFERENCES holes(id) ON DELETE CASCADE,
+    spots TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, round, hole_id)
   );
 `;
 
@@ -80,6 +90,8 @@ export function openDb(dataDir, { joinCode } = {}) {
   const db = new DatabaseSync(dataDir === ':memory:' ? dataDir : join(dataDir, 'frolf.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
   db.exec(SCHEMA);
+  // Databases from before GPS marks do not have this column yet.
+  if (!db.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'gps')) db.exec('ALTER TABLE entries ADD COLUMN gps REAL');
 
   const cache = new Map();
   const sql = (text) => {
@@ -153,7 +165,7 @@ export function openDb(dataDir, { joinCode } = {}) {
     holes.forEach((h, i) => {
       const values = [
         i + 1, h.name, h.par, h.distance, +h.ctp, +h.ld,
-        JSON.stringify({ tee: h.tee, bend: h.bend, basket: h.basket }),
+        JSON.stringify({ tee: h.tee, bend: h.bend, basket: h.basket, ...(h.pin && { pin: h.pin }) }),
       ];
       if (existing.has(h.id) && !kept.has(h.id)) {
         kept.add(h.id);

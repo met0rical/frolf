@@ -1,8 +1,9 @@
 import { html, useEffect, useState } from '../../vendor/preact.js';
 import { act, ask, toast } from '../store.js';
-import { fromFeet, toFeet } from '../scoring.js';
+import { distanceText, fromFeet, toFeet } from '../scoring.js';
 import { Icon } from '../art.js';
 import { CourseMap } from '../course-map.js';
+import { LocateButton } from './throws.js';
 
 const SCENERY = { trees: 'Trees', water: 'Water', clubhouse: 'Building', parking: 'Parking' };
 const pick = ({ holes, map }) => ({ holes, features: map.features, height: map.height });
@@ -101,6 +102,10 @@ export function CourseEditor({ data }) {
             onChange=${(e) => { const n = Math.max(0, Number(e.target.value) || 0); editHole({ distance: Math.min(1000, units === 'ft' ? fromFeet(n) : n) }); }}/></label></div>
         <label class="check"><input type="checkbox" checked=${hole.ctp} onChange=${(e) => editHole({ ctp: e.target.checked })}/>Closest to the pin here</label>
         <label class="check"><input type="checkbox" checked=${hole.ld} onChange=${(e) => editHole({ ld: e.target.checked })}/>Longest drive here</label>
+        <div class="pin"><h3>Basket position</h3>
+          <p>${hole.pin ? `Saved by GPS, within ${distanceText(hole.pin.acc, units)}. Mark it again if the basket moves.` : 'Stand at the basket and mark it, so closest to the pin can be worked out by GPS as soon as a disc lands.'}</p>
+          <${LocateButton} key=${hole.id} look="quiet" label=${hole.pin ? 'Mark it again' : 'I\'m at the basket'} onSpot=${(pin) => editHole({ pin })}/>
+          ${hole.pin && html`<button class="quiet" onClick=${() => editHole({ pin: undefined })}>Forget position</button>`}</div>
         <div class="row"><button class="quiet" disabled=${index === 0} onClick=${() => shift(-1)}>Play earlier</button><button class="quiet" disabled=${index === draft.holes.length - 1} onClick=${() => shift(1)}>Play later</button>
           <button class="danger" disabled=${draft.holes.length === 1} onClick=${removeHole}>Delete hole</button></div></section>
       <section class="panel"><h2>Scenery</h2><p>Add a piece, then drag it into place.</p>

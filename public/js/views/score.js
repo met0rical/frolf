@@ -1,13 +1,19 @@
 import { html, useEffect, useState } from '../../vendor/preact.js';
 import { act, saveEntry, saveScore } from '../store.js';
-import { competitions, distanceText, fromFeet, resultName, toFeet, toParText } from '../scoring.js';
+import { competitions, distanceText, fromFeet, markText, resultName, toFeet, toParText } from '../scoring.js';
 import { Disc, Icon } from '../art.js';
 import { CourseMap } from '../course-map.js';
 import { Scorecard } from './board.js';
 import { CardPicker } from './me.js';
+import { Throws } from './throws.js';
+import { isHoled, trackOnMap } from '../gps.js';
 
-/** The hole to open on: the first gap after the last hole this player scored. */
+/** The hole to open on: one with throws still being tracked, or the first gap after the last hole this player scored. */
 function nextHole(data, userId, round) {
+  const scored = (holeId) => data.scores.some((s) => s.userId === userId && s.round === round && s.holeId === holeId);
+  const open = (data.shots ?? []).filter((s) => s.userId === userId && s.round === round && !isHoled(s.spots) && !scored(s.holeId));
+  const current = open.length ? data.holes.findIndex((h) => h.id === open.reduce((a, b) => (b.at > a.at ? b : a)).holeId) : -1;
+  if (current >= 0) return current;
   const mine = data.scores.filter((s) => s.userId === userId && s.round === round);
   if (!mine.length) return 0;
   const last = data.holes.findIndex((h) => h.id === mine.reduce((a, b) => (b.at > a.at ? b : a)).holeId);
@@ -39,6 +45,9 @@ export function Score({ data, me, route }) {
   const hole = holes[Math.min(index, holes.length - 1)];
   const rounds = me.admin ? event.rounds : event.currentRound;
   const strokesFor = (id) => data.scores.find((s) => s.userId === id && s.holeId === hole.id && s.round === round)?.strokes;
+  // GPS comes from the phone in your hand, so you can only track yourself.
+  const spots = (data.shots ?? []).find((s) => s.userId === me.id && s.holeId === hole.id && s.round === round)?.spots ?? [];
+  const mine = players.some((p) => p.id === me.id);
   const go = (step) => setIndex((index + step + holes.length) % holes.length);
 
   return html`<div class="score-grid">
@@ -57,6 +66,7 @@ export function Score({ data, me, route }) {
         ${players.map((p) => html`<${Stepper} key=${p.id} player=${p} strokes=${strokesFor(p.id)} par=${hole.par} disabled=${locked}
           onChange=${(strokes) => saveScore({ userId: p.id, round, holeId: hole.id, strokes })}/>`)}
       </ul>
+      ${mine && !locked && html`<${Throws} key=${`gps${hole.id}${round}`} ...${{ hole, round, me, spots }} units=${event.units} strokes=${strokesFor(me.id)}/>`}
       ${['ctp', 'ld'].filter((kind) => hole[kind]).map((kind) => html`<${CompEntry} key=${`${kind}${hole.id}${round}`} ...${{ data, kind, hole, round, players, locked }}/>`)}
       <button class="primary next" onClick=${() => go(1)}>Next: hole ${holes[(index + 1) % holes.length].number}</button>
       ${!alone && players.length === 1 && !locked && html`<div class="panel">
@@ -64,7 +74,7 @@ export function Score({ data, me, route }) {
         <${CardPicker} label="Your card" value=${me.card} onChange=${(card) => act('PUT', `/api/tournaments/${data.id}/me`, { card }, 'Saved')}/></div>`}
     </section>
     <aside class="stack">
-      <div class="map-frame square"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${hole.id} selected=${hole.id} label=${`Map of hole ${hole.number}`}/></div>
+      <div class="map-frame square"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${hole.id} selected=${hole.id} track=${mine ? trackOnMap(hole, spots) : []} label=${`Map of hole ${hole.number}`}/></div>
       <div class="hole-dots" role="group" aria-label="Holes">${holes.map((h, i) => html`<button key=${h.id} aria-label=${`Hole ${h.number}`} aria-pressed=${h.id === hole.id}
         class=${players.every((p) => data.scores.some((s) => s.userId === p.id && s.holeId === h.id && s.round === round)) ? 'done' : ''} onClick=${() => setIndex(i)}>${h.number}</button>`)}</div>
       ${players.map((p) => html`<div key=${p.id} class="mini-card"><h3><${Disc} ...${p} size=${24}/>${p.name}</h3><${Scorecard} data=${data} userId=${p.id} round=${round}/></div>`)}
@@ -89,7 +99,7 @@ function CompEntry({ data, kind, hole, round, players, locked }) {
   const { units } = data.event;
   const best = competitions(data, kind).find((c) => c.hole.id === hole.id).rows[0];
   return html`<section class="comp-entry"><h2>${kind === 'ctp' ? 'Closest to the pin' : 'Longest drive'}</h2>
-    <p>${best ? html`To beat: <b>${distanceText(best.metres, units, kind === 'ctp')}</b> by ${best.user.name}` : 'Nobody has set a mark yet.'}</p>
+    <p>${best ? html`To beat: <b>${markText(best, kind, units)}</b> by ${best.user.name}` : 'Nobody has set a mark yet.'}</p>
     ${players.map((p) => html`<${Measure} key=${p.id} player=${p} kind=${kind} units=${units} locked=${locked}
       entry=${data.entries.find((e) => e.userId === p.id && e.holeId === hole.id && e.round === round && e.kind === kind)}
       onSave=${(metres) => saveEntry({ userId: p.id, round, holeId: hole.id, kind, metres })}/>`)}
@@ -118,5 +128,6 @@ function Measure({ player, kind, units, entry, onSave, locked }) {
   return html`<form class="measure" onSubmit=${save}><span><${Disc} ...${player} size=${26}/>${player.name}</span>
     ${units === 'm' ? input(0, 'm', 400, 0.01) : input(0, 'ft', 1300)}
     ${units === 'ft' && kind === 'ctp' && input(1, 'in', 11)}
-    <button class=${clean ? 'quiet' : 'primary'} disabled=${locked || clean}>${clean && entry ? 'Saved' : 'Save'}</button></form>`;
+    <button class=${clean ? 'quiet' : 'primary'} disabled=${locked || clean}>${clean && entry ? 'Saved' : 'Save'}</button></form>
+    ${entry?.gps > 0 && html`<small>${player.name}'s mark is from GPS and could be ${distanceText(entry.gps, units)} out. ${kind === 'ctp' ? 'If it is close, measure it and type it in.' : 'Type in a measured distance to replace it.'}</small>`}`;
 }

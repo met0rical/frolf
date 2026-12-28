@@ -38,6 +38,28 @@ export function oneOf(value, label, options) {
   return value;
 }
 
+/** A GPS position. */
+export function spot(value, label) {
+  if (!value || typeof value !== 'object') throw bad(`${label} is not valid.`);
+  return {
+    lat: num(value.lat, `${label} latitude`, -90, 90),
+    lng: num(value.lng, `${label} longitude`, -180, 180),
+    acc: num(value.acc, `${label} accuracy`, 0, 100),
+    at: num(value.at, `${label} time`, 0, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+/** A player's throws on a hole: the tee, then where each throw landed. */
+export function spots(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 21) throw bad('Throws need 1 to 21 spots.');
+  return value.map((s, i) => {
+    const clean = spot(s, `Spot ${i + 1}`);
+    if (s.holed !== true) return clean;
+    if (i === 0 || i !== value.length - 1) throw bad('Only the last throw can be in the basket.');
+    return { ...clean, holed: true };
+  });
+}
+
 export function course(body) {
   const height = num(body.height, 'Map height', 200, 4000);
   const point = (p, label) => {
@@ -61,6 +83,7 @@ export function course(body) {
         tee: point(h.tee, `${label} tee`),
         bend: point(h.bend, `${label} bend`),
         basket: point(h.basket, `${label} basket`),
+        ...(h.pin && { pin: spot(h.pin, `${label} basket position`) }),
       };
     }),
     features: body.features.map((f) => {

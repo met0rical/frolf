@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as auth from './auth.js';
 import * as check from './validate.js';
 import { newEvent, newJoinCode } from './db.js';
+import { markChanges } from '../public/js/gps.js';
 
 const { HttpError, bad } = check;
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -101,7 +102,9 @@ export function createApp({ db, dataDir, trustProxy = false }) {
         playing: cards.has(u.id), card: cards.get(u.id) ?? null,
       })),
       scores: rows('strokes', 'scores'),
-      entries: rows('kind, metres', 'entries'),
+      entries: rows('kind, metres, gps', 'entries'),
+      // Only your own: where people stood is nobody else's business.
+      shots: rows('spots', 'shots').filter((s) => s.userId === me.id).map((s) => ({ ...s, spots: JSON.parse(s.spots) })),
     };
   };
 
@@ -119,7 +122,7 @@ export function createApp({ db, dataDir, trustProxy = false }) {
   };
 
   const clearScores = (tournamentId, userId = null) => db.transaction(() => {
-    for (const table of ['scores', 'entries']) {
+    for (const table of ['scores', 'entries', 'shots']) {
       db.run(
         `DELETE FROM ${table} WHERE hole_id IN (SELECT id FROM holes WHERE tournament_id = ?) AND (? IS NULL OR user_id = ?)`,
         tournamentId, userId, userId);
@@ -295,10 +298,37 @@ export function createApp({ db, dataDir, trustProxy = false }) {
         const metres = check.num(body.metres, 'Distance', 0, 400);
         db.run(
           `INSERT INTO entries (user_id, round, hole_id, kind, metres, by_id, at) VALUES (?,?,?,?,?,?,?)
-           ON CONFLICT DO UPDATE SET metres=excluded.metres, by_id=excluded.by_id, at=excluded.at`,
+           ON CONFLICT DO UPDATE SET metres=excluded.metres, by_id=excluded.by_id, at=excluded.at, gps=NULL`,
           p.id, round, hole.id, kind, metres, me.id, Date.now(),
         );
       }
+      changed();
+    },
+    // Your own throws, marked by GPS. They fill in the competitions unless a
+    // mark was measured by hand.
+    'PUT /api/shots': async (req, res, me) => {
+      const body = await readJson(req);
+      const { player: p, round, hole } = scoringTarget(me, body);
+      if (p.id !== me.id) throw new HttpError(403, 'You can only track your own throws.');
+      const spots = body.spots === null ? [] : check.spots(body.spots);
+      db.transaction(() => {
+        const key = [p.id, round, hole.id];
+        const before = db.get('SELECT spots FROM shots WHERE user_id=? AND round=? AND hole_id=?', ...key);
+        if (spots.length) {
+          db.run(
+            `INSERT INTO shots (user_id, round, hole_id, spots, at) VALUES (?,?,?,?,?)
+             ON CONFLICT DO UPDATE SET spots=excluded.spots, at=excluded.at`, ...key, JSON.stringify(spots), Date.now());
+        } else db.run('DELETE FROM shots WHERE user_id=? AND round=? AND hole_id=?', ...key);
+        const course = db.holes(hole.tournament_id).find((h) => h.id === hole.id);
+        for (const { kind, mark } of markChanges(course, before ? JSON.parse(before.spots) : [], spots)) {
+          if (mark) {
+            db.run(
+              `INSERT INTO entries (user_id, round, hole_id, kind, metres, gps, by_id, at) VALUES (?,?,?,?,?,?,?,?)
+               ON CONFLICT DO UPDATE SET metres=excluded.metres, gps=excluded.gps, by_id=excluded.by_id, at=excluded.at
+               WHERE gps IS NOT NULL`, ...key, kind, mark.metres, mark.gps, me.id, Date.now());
+          } else db.run('DELETE FROM entries WHERE user_id=? AND round=? AND hole_id=? AND kind=? AND gps IS NOT NULL', ...key, kind);
+        }
+      });
       changed();
     },
   };

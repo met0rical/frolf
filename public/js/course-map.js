@@ -100,10 +100,11 @@ function useGlide(target) {
  * The course, drawn from its data.
  *   focus     hole id to zoom to
  *   selected  hole id to highlight
+ *   track     points to join up, showing where someone's throws landed
  *   players   Map of hole id to the players there
  *   edit      { feature, move(target, point), pickFeature(index) } turns on dragging
  */
-export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect, players, edit, label = 'Course map' }) {
+export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect, players, track = [], edit, label = 'Course map' }) {
   const svg = useRef();
   const drag = useRef(null);
   const { height, image } = map;
@@ -163,6 +164,7 @@ export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect,
       const active = h.id === selected;
       return html`<path key=${`l${h.id}`} d=${flightPath(h)} fill="none" stroke=${active ? '#ff6b2c' : '#fff'} stroke-width=${active ? 8 : 5} stroke-dasharray="4 15" stroke-linecap="round"/>`;
     })}
+    ${track.length > 0 && html`<polyline points=${track.map((p) => p.join()).join(' ')} fill="none" stroke="#10362b" stroke-width="5" stroke-linejoin="round"/>`}
     ${holes.map((h, i) => {
       const active = h.id === selected;
       const angle = (Math.atan2(control(h)[1] - h.tee[1], control(h)[0] - h.tee[0]) * 180) / Math.PI;
@@ -180,6 +182,9 @@ export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect,
         </g>
       </g>`;
     })}
+    ${track.length > 0 && html`<g>
+      ${track.slice(1).map(([x, y], i) => html`<g key=${`t${i}`} transform=${`translate(${x} ${y})`}><circle r="14" fill="#ffc233" stroke="#10362b" stroke-width="3"/>
+        <text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#10362b">${i + 1}</text></g>`)}</g>`}
     ${players && holes.map((h) => (players.get(h.id) ?? []).slice(0, 6).map((user, i, all) => html`
       <g key=${`p${user.id}`} transform=${`translate(${h.tee[0] - 21 + (i - (all.length - 1) / 2) * 30} ${h.tee[1] + 22})`}>
         <circle cx="21" cy="21" r="23" fill="#fff"/><${Disc} ...${user} size=${42} label=${`${user.name} is on hole ${h.number}`}/>

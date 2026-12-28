@@ -1,5 +1,5 @@
 import { html, useState } from '../../vendor/preact.js';
-import { competitions, distanceText, toParText, whereabouts } from '../scoring.js';
+import { competitions, distanceText, markText, toParText, whereabouts } from '../scoring.js';
 import { CourseMap } from '../course-map.js';
 
 export function MapPage({ data }) {
@@ -22,7 +22,7 @@ export function MapPage({ data }) {
         ? html`<div class="tee-sign flat"><div class="tee-num">${hole.number}</div>
             <div class="tee-facts"><h1>${hole.name || `Hole ${hole.number}`}</h1><p><b>Par ${hole.par}</b><span>${distanceText(hole.distance, event.units)}</span></p></div></div>
           <dl class="facts"><div><dt>Average</dt><dd>${average ? `${average.toFixed(1)} (${average.toFixed(1) === hole.par.toFixed(1) ? 'E' : toParText(Number((average - hole.par).toFixed(1)))})` : 'No scores yet'}</dd></div>
-            ${marks.map(([k, top]) => html`<div key=${k}><dt>${k === 'ctp' ? 'Closest to the pin' : 'Longest drive'}</dt><dd>${top ? `${top.user.name}, ${distanceText(top.metres, event.units, k === 'ctp')}` : 'Nobody yet'}</dd></div>`)}</dl>`
+            ${marks.map(([k, top]) => html`<div key=${k}><dt>${k === 'ctp' ? 'Closest to the pin' : 'Longest drive'}</dt><dd>${top ? `${top.user.name}, ${markText(top, k, event.units)}` : 'Nobody yet'}</dd></div>`)}</dl>`
         : html`<h1>The course</h1><p>${holes.length} holes, par ${holes.reduce((n, h) => n + h.par, 0)}, ${distanceText(holes.reduce((n, h) => n + h.distance, 0), event.units)}. Tap a hole for a closer look.</p>`}
       <ol class="hole-list">${holes.map((h) => html`<li key=${h.id}><button aria-pressed=${h.id === picked} onClick=${() => pick(h.id)}>
         <span class="hole-dot">${h.number}</span><span>${h.name || `Hole ${h.number}`}${h.ctp && html`<i class="tag ctp">CTP</i>`}${h.ld && html`<i class="tag ld">Drive</i>`}</span>

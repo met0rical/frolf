@@ -17,6 +17,9 @@ export function distanceText(metres, units, precise = false) {
   const inches = Math.round(metres * FEET * 12);
   return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
 }
+/** A competition mark. Inches and centimetres would be made up for a GPS one. */
+export const markText = ({ metres, gps }, kind, units) =>
+  (gps ? '~' : '') + distanceText(metres, units, kind === 'ctp' && !gps);
 export const toFeet = (metres) => metres * FEET;
 export const fromFeet = (feet) => feet / FEET;
 
@@ -95,7 +98,7 @@ export function highlights({ holes, users, scores, entries }, limit = 5) {
   }
   for (const kind of ['ctp', 'ld']) {
     for (const { hole: h, rows } of competitions({ holes, users, entries }, kind)) {
-      if (rows[0]) items.push({ at: rows[0].at, user: rows[0].user, hole: h, kind, metres: rows[0].metres });
+      if (rows[0]) items.push({ at: rows[0].at, user: rows[0].user, hole: h, kind, metres: rows[0].metres, gps: rows[0].gps });
     }
   }
   return items.sort((a, b) => b.at - a.at).slice(0, limit);

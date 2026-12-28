@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from '../server/db.js';
+import { createApp } from '../server/app.js';
+
+async function setup(t) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'frolf-test-'));
+  const db = openDb(':memory:', { joinCode: 'DISC2345' });
+  const server = createApp({ db, dataDir });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const origin = `http://localhost:${server.address().port}`;
+  t.after(() => { server.stop(); db.close(); rmSync(dataDir, { recursive: true }); });
+
+  const client = () => {
+    let cookie = '';
+    return async (method, path, body, type = 'application/json') => {
+      const response = await fetch(origin + path, {
+        method, headers: { cookie, ...(body !== undefined && { 'content-type': type }) },
+        body: body === undefined ? undefined : body instanceof Uint8Array ? body : JSON.stringify(body),
+      });
+      const set = response.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      return { status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
+    };
+  };
+  const join_ = async (name) => {
+    const call = client();
+    assert.equal((await call('POST', '/api/signup', { code: 'disc-2345', name, password: 'hunter22' })).status, 200);
+    const state = async (id = '') => (await call('GET', `/api/state?t=${id}`)).body;
+    return { call, state, id: (await state()).me };
+  };
+  return { origin, client, join: join_, dataDir, db };
+}
+
+test('the first person to join is the organiser, and a wrong code is refused', async (t) => {
+  const { client, join } = await setup(t);
+  assert.equal((await client()('POST', '/api/signup', { code: 'NOPE', name: 'X', password: 'hunter22' })).status, 403);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { users, joinCode } = await bo.state();
+  assert.deepEqual(users.map((u) => [u.name, u.admin, u.playing]), [['Ann', true, true], ['Bo', false, true]]);
+  assert.equal(joinCode, undefined);
+  assert.equal((await ann.state()).joinCode, 'DISC2345');
+  assert.ok(!JSON.stringify(await ann.state()).includes('password'));
+  assert.equal((await client()('POST', '/api/signup', { code: 'DISC2345', name: 'ann', password: 'hunter22' })).status, 409);
+});
+
+test('log in, log out, and lock out after too many tries', async (t) => {
+  const { client, join } = await setup(t);
+  await join('Ann');
+  const phone = client();
+  assert.equal((await phone('GET', '/api/state')).status, 401);
+  assert.equal((await phone('POST', '/api/login', { name: 'ANN', password: 'hunter22' })).status, 200);
+  assert.equal((await phone('GET', '/api/state')).status, 200);
+  await phone('POST', '/api/logout', {});
+  assert.equal((await phone('GET', '/api/state')).status, 401);
+  for (let i = 0; i < 10; i++) assert.equal((await phone('POST', '/api/login', { name: 'Ann', password: 'wrong' })).status, 401);
+  assert.equal((await phone('POST', '/api/login', { name: 'Ann', password: 'hunter22' })).status, 429);
+});
+
+test('players score themselves and their card, and nobody else', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const cy = await join('Cy');
+  const { id, holes } = await bo.state();
+  const score = (userId, strokes = 3) => ({ userId, round: 1, holeId: holes[0].id, strokes });
+  assert.equal((await bo.call('PUT', '/api/scores', score(bo.id))).status, 200);
+  assert.equal((await bo.call('PUT', '/api/scores', score(cy.id))).status, 403);
+  for (const p of [bo, cy]) await p.call('PUT', `/api/tournaments/${id}/me`, { card: 2 });
+  assert.equal((await bo.call('PUT', '/api/scores', score(cy.id, 4))).status, 200);
+  assert.equal((await ann.call('PUT', '/api/scores', score(cy.id, 5))).status, 200);
+  assert.equal((await bo.call('PUT', '/api/scores', score(bo.id, 0))).status, 400);
+  assert.equal((await bo.call('PUT', '/api/scores', { ...score(bo.id), round: 2 })).status, 400);
+  assert.equal((await bo.call('PUT', '/api/scores', score(bo.id, null))).status, 200);
+  assert.deepEqual((await ann.state()).scores.map((s) => [s.userId, s.strokes]), [[cy.id, 5]]);
+
+  await ann.call('PATCH', `/api/tournaments/${id}`, { status: 'finished' });
+  assert.equal((await bo.call('PUT', '/api/scores', score(bo.id))).status, 403);
+  assert.equal((await ann.call('PUT', '/api/scores', score(bo.id))).status, 200);
+});
+
+test('competition marks are only taken on competition holes', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const { holes } = await ann.state();
+  const entry = (hole, metres) => ({ userId: ann.id, round: 1, holeId: hole.id, kind: 'ctp', metres });
+  assert.equal((await ann.call('PUT', '/api/entries', entry(holes.find((h) => h.ctp), 2.5))).status, 200);
+  assert.equal((await ann.call('PUT', '/api/entries', entry(holes.find((h) => !h.ctp), 2.5))).status, 400);
+  assert.equal((await ann.state()).entries.length, 1);
+});
+
+test('only organisers can use organiser routes', async (t) => {
+  const { join, client } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { id } = await ann.state();
+  for (const [method, path] of [
+    ['POST', '/api/tournaments'], ['PATCH', `/api/tournaments/${id}`], ['DELETE', `/api/tournaments/${id}`], ['DELETE', `/api/tournaments/${id}/scores`],
+    ['PUT', `/api/tournaments/${id}/course`], ['PUT', `/api/tournaments/${id}/image`], ['DELETE', `/api/tournaments/${id}/players/${ann.id}`],
+    ['DELETE', `/api/users/${ann.id}`], ['POST', `/api/users/${ann.id}/password`], ['PATCH', `/api/users/${bo.id}`], ['POST', '/api/join-code'],
+  ]) {
+    assert.equal((await bo.call(method, path, {})).status, 403, `${method} ${path}`);
+    assert.equal((await client()(method, path, {})).status, 401, `${method} ${path}`);
+  }
+});
+
+test('tournaments are separate, and deleting one leaves the others alone', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const first = await ann.state();
+  const put = (state) => bo.call('PUT', '/api/scores', { userId: bo.id, round: 1, holeId: state.holes[0].id, strokes: 2 });
+  await put(first);
+
+  const { body: { id } } = await ann.call('POST', '/api/tournaments', { name: 'Next Year', copyFrom: first.id, bringPlayers: true });
+  let next = await ann.state(id);
+  assert.equal(next.event.name, 'Next Year');
+  assert.equal(next.holes.length, first.holes.length);
+  assert.equal(next.scores.length, 0);
+  assert.equal(next.users.filter((u) => u.playing).length, 2);
+  assert.equal((await ann.state()).id, first.id);
+
+  assert.equal((await ann.call('DELETE', `/api/tournaments/${first.id}`)).status, 400);
+  await ann.call('POST', `/api/tournaments/${id}/current`, {});
+  await ann.call('PATCH', `/api/tournaments/${id}`, { status: 'live' });
+  assert.equal((await put(next)).status, 200);
+  assert.equal((await ann.call('DELETE', `/api/tournaments/${first.id}`)).status, 200);
+  next = await ann.state(first.id);
+  assert.equal(next.id, id);
+  assert.equal(next.scores.length, 1);
+  assert.equal(next.tournaments.length, 1);
+});
+
+test('clearing scores, taking someone out, and deleting them', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { id, holes } = await ann.state();
+  const fill = async () => {
+    for (const p of [ann, bo]) await p.call('PUT', '/api/scores', { userId: p.id, round: 1, holeId: holes[0].id, strokes: 3 });
+  };
+  const scorers = async () => (await ann.state()).scores.map((s) => s.userId);
+  await fill();
+  await ann.call('DELETE', `/api/tournaments/${id}/players/${bo.id}/scores`);
+  assert.deepEqual(await scorers(), [ann.id]);
+  await fill();
+  await ann.call('DELETE', `/api/tournaments/${id}/players/${bo.id}`);
+  assert.deepEqual(await scorers(), [ann.id]);
+  assert.equal((await bo.state()).users.find((u) => u.id === bo.id).playing, false);
+  await bo.call('PUT', `/api/tournaments/${id}/me`, { card: null });
+  await fill();
+  await ann.call('DELETE', `/api/tournaments/${id}/scores`);
+  assert.deepEqual(await scorers(), []);
+  await fill();
+  await ann.call('DELETE', `/api/users/${bo.id}`);
+  assert.deepEqual(await scorers(), [ann.id]);
+  assert.equal((await bo.call('GET', '/api/state')).status, 401);
+  assert.equal((await ann.call('DELETE', `/api/users/${ann.id}`)).status, 400);
+});
+
+test('editing the course keeps scores on the holes that stay', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const { id, holes, map } = await ann.state();
+  for (const h of holes.slice(0, 2)) await ann.call('PUT', '/api/scores', { userId: ann.id, round: 1, holeId: h.id, strokes: 3 });
+  const [gone, ...rest] = holes;
+  const course = { height: map.height, features: [], holes: [...rest, { ...gone, id: -1, name: 'New' }] };
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/course`, course)).status, 200);
+  const after = await ann.state();
+  assert.deepEqual(after.scores.map((s) => s.holeId), [holes[1].id]);
+  assert.deepEqual(after.holes.map((h) => h.number), holes.map((h) => h.number));
+  assert.equal(after.holes[0].id, holes[1].id);
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/course`, { ...course, holes: [] })).status, 400);
+});
+
+test('course images are checked, shared by copies, and tidied up', async (t) => {
+  const { join, dataDir } = await setup(t);
+  const ann = await join('Ann');
+  const { id } = await ann.state();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/image`, Buffer.from('<svg onload=alert(1)>'), 'image/png')).status, 415);
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/image`, png, 'image/png')).status, 200);
+  const copy = (await ann.call('POST', '/api/tournaments', { name: 'Copy', copyFrom: id })).body.id;
+  await ann.call('DELETE', `/api/tournaments/${id}/image`);
+  const served = await ann.call('GET', `/api/tournaments/${copy}/image`);
+  assert.equal(served.headers.get('content-type'), 'image/png');
+  await ann.call('DELETE', `/api/tournaments/${copy}`);
+  assert.deepEqual(readdirSync(dataDir), []);
+});
+
+test('changes reach everyone watching', async (t) => {
+  const { join, origin, client } = await setup(t);
+  const ann = await join('Ann');
+  const login = await fetch(`${origin}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ann', password: 'hunter22' }) });
+  const live = await fetch(`${origin}/api/live`, { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } });
+  const reader = live.body.pipeThrough(new TextDecoderStream()).getReader();
+  await reader.read();
+  const { holes } = await ann.state();
+  await ann.call('PUT', '/api/scores', { userId: ann.id, round: 1, holeId: holes[0].id, strokes: 2 });
+  assert.match((await reader.read()).value, /data: changed/);
+  await reader.cancel();
+  assert.equal((await client()('GET', '/api/live')).status, 401);
+});
+
+test('static files cannot be used to read anything else', async (t) => {
+  const { origin } = await setup(t);
+  assert.equal((await fetch(`${origin}/`)).status, 200);
+  for (const path of ['/../server/db.js', '/%2e%2e/package.json', '/server/db.js']) assert.equal((await fetch(origin + path)).status, 404);
+});

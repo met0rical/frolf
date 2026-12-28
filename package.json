@@ -1,0 +1,14 @@
+{
+  "name": "frolf",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live scoring for a friendly disc golf tournament",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "demo": "node server/demo.js",
+    "test": "node --test"
+  }
+}

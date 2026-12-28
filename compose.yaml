@@ -1,0 +1,29 @@
+services:
+  frolf:
+    image: ghcr.io/met0rical/frolf:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${FROLF_PORT:-3000}:3000"
+    environment:
+      # The first join code. Leave it out and one is made up and printed in the log.
+      JOIN_CODE: ${JOIN_CODE:-}
+      # Set to true only when a reverse proxy or tunnel is the only way in.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - frolf-data:/data
+
+  # Optional: puts the site on the internet through a Cloudflare Tunnel, with no
+  # ports to open on the router. Start it with: docker compose --profile tunnel up -d
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - frolf
+
+volumes:
+  frolf-data:

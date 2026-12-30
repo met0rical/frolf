@@ -7,6 +7,7 @@ import * as auth from './auth.js';
 import * as check from './validate.js';
 import { newEvent, newJoinCode } from './db.js';
 import { gpsMarks, markChanges } from '../public/js/gps.js';
+import { courseLocation, lookupWind } from './weather.js';
 
 const { HttpError, bad } = check;
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -71,7 +72,7 @@ function imageType(bytes) {
   return null;
 }
 
-export function createApp({ db, dataDir, trustProxy = false }) {
+export function createApp({ db, dataDir, trustProxy = false, fetchImpl = fetch }) {
   const { files, version } = loadStatic();
   const streams = new Set();
   const imagePath = (version) => join(dataDir, `course-${version}`);
@@ -252,6 +253,38 @@ export function createApp({ db, dataDir, trustProxy = false }) {
 
   const player = {
     'GET /api/state': (req, res, me) => snapshot(me, Number(new URL(req.url, 'http://localhost').searchParams.get('t'))),
+    // Past throws on one hole. Other people's spots stay hidden unless the group layer asks.
+    'GET /api/history': (req, res, me) => {
+      const url = new URL(req.url, 'http://localhost');
+      const tournament = db.tournament(Number(url.searchParams.get('t'))) ?? db.current();
+      const hole = db.holes(tournament.id).find((h) => h.id === Number(url.searchParams.get('hole')));
+      if (!hole) throw new HttpError(404, 'That hole is no longer on the course.');
+      const group = url.searchParams.get('group') === '1';
+      const holes = new Map(db.all('SELECT id, number, tournament_id FROM holes').map((h) => [h.id, h]));
+      const events = new Map(db.tournaments().map((t) => [t.id, t.event]));
+      const throws = db.all('SELECT user_id AS userId, round, hole_id AS holeId, spots, at FROM shots').flatMap((row) => {
+        const on = holes.get(row.holeId);
+        if (!on || on.number !== hole.number) return [];
+        if (row.userId !== me.id && !group) return [];
+        const spots = JSON.parse(row.spots);
+        if (spots.length < 2) return [];
+        const event = events.get(on.tournament_id);
+        return [{
+          userId: row.userId, round: row.round, holeId: row.holeId, tournamentId: on.tournament_id,
+          holeNumber: on.number, spots, at: row.at, eventName: event?.name ?? '', date: event?.date ?? '',
+        }];
+      });
+      return { throws };
+    },
+    'GET /api/wind': async (req, res, me) => {
+      const tournament = db.tournament(Number(new URL(req.url, 'http://localhost').searchParams.get('t'))) ?? db.current();
+      const holes = db.holes(tournament.id);
+      const shots = db.all(
+        `SELECT spots FROM shots WHERE hole_id IN (SELECT id FROM holes WHERE tournament_id = ?)`, tournament.id,
+      ).map((row) => ({ spots: JSON.parse(row.spots) }));
+      const location = await courseLocation({ holes, shots, place: tournament.event.place }, fetchImpl);
+      return lookupWind(location, fetchImpl);
+    },
     'GET /api/live': (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
       res.write('retry: 3000\n\n');

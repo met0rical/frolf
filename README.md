@@ -40,7 +40,8 @@ On holes with longest drive or closest to the pin, players can tap at the tee an
 - The browser asks for permission the first time. It needs **Precise Location**, and the site must be opened over HTTPS.
 - Phones are usually within 3 to 10 metres, so GPS marks are shown as approximate. Measure close ones: a distance typed in by hand always replaces a GPS one.
 - For closest to the pin, stand at the basket and mark it under **Organise > Course**. Until then GPS cannot give a closest to the pin distance. Throws already tracked are filled in when you save it.
-- Location is only read when someone taps. Other players see distances, never positions.
+- Location is only read when someone taps. Other players see distances, never positions, unless someone turns on **Other players' throws** on the hole map.
+- On a hole map, **My past throws** draws your earlier rounds, and live wind is shown for the course. Wind comes from the nearest Bureau of Meteorology station when the course is in Australia.
 
 ## Reach it from the course
 

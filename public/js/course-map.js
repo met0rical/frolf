@@ -101,10 +101,12 @@ function useGlide(target) {
  *   focus     hole id to zoom to
  *   selected  hole id to highlight
  *   track     points to join up, showing where someone's throws landed
+ *   history   past throws: { key, points, colour, dashed, mine }
+ *   wind      { dx, dy } unit vector the wind is blowing, in map space
  *   players   Map of hole id to the players there
  *   edit      { feature, move(target, point), pickFeature(index) } turns on dragging
  */
-export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect, players, track = [], edit, label = 'Course map' }) {
+export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect, players, track = [], history = [], wind, edit, label = 'Course map' }) {
   const svg = useRef();
   const drag = useRef(null);
   const { height, image } = map;
@@ -164,6 +166,11 @@ export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect,
       const active = h.id === selected;
       return html`<path key=${`l${h.id}`} d=${flightPath(h)} fill="none" stroke=${active ? '#ff6b2c' : '#fff'} stroke-width=${active ? 8 : 5} stroke-dasharray="4 15" stroke-linecap="round"/>`;
     })}
+    ${history.map((shot) => shot.points.length > 1 && html`<polyline key=${shot.key} points=${shot.points.map((p) => p.join()).join(' ')} fill="none"
+      stroke=${shot.colour} stroke-width=${shot.mine ? 5 : 4} stroke-linejoin="round" stroke-linecap="round"
+      stroke-dasharray=${shot.dashed ? '10 8' : undefined} opacity=${shot.mine ? 0.95 : 0.8}/>`)}
+    ${history.map((shot) => shot.points.length > 1 && html`<circle key=${`${shot.key}-end`} cx=${shot.points.at(-1)[0]} cy=${shot.points.at(-1)[1]} r=${shot.mine ? 9 : 7}
+      fill=${shot.colour} stroke="#fff" stroke-width="2"/>`)}
     ${track.length > 0 && html`<polyline points=${track.map((p) => p.join()).join(' ')} fill="none" stroke="#10362b" stroke-width="5" stroke-linejoin="round"/>`}
     ${holes.map((h, i) => {
       const active = h.id === selected;
@@ -193,5 +200,12 @@ export function CourseMap({ tournamentId, map, holes, focus, selected, onSelect,
       <g key=${part} transform=${`translate(${chosen[part]})`} ...${grab({ part }, chosen[part])}>
         <circle r="38" fill="#ff6b2c" opacity=".25"/><circle r=${part === 'bend' ? 13 : 30} fill=${part === 'bend' ? '#ff6b2c' : 'none'} stroke=${part === 'bend' ? '#fff' : '#ff6b2c'} stroke-width="5"/>
       </g>`)}
+    ${wind && focused && html`<g class="wind-arrow" transform=${`translate(${focused.tee[0]} ${focused.tee[1] - 78})`} aria-hidden="true">
+      <circle r="28" fill="#10362b" opacity=".82"/>
+      <g transform=${`rotate(${(Math.atan2(wind.dy, wind.dx) * 180) / Math.PI})`}>
+        <path d="M-14 0H12" stroke="#ffc233" stroke-width="5" stroke-linecap="round"/>
+        <path d="M6 -8L16 0 6 8" fill="#ffc233"/>
+      </g>
+    </g>`}
   </svg>`;
 }

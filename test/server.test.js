@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
+import { clearWeatherCache } from '../server/weather.js';
 
-async function setup(t) {
+async function setup(t, extra = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'frolf-test-'));
   const db = openDb(':memory:', { joinCode: 'DISC2345' });
-  const server = createApp({ db, dataDir });
+  const server = createApp({ db, dataDir, ...extra });
   await new Promise((resolve) => server.listen(0, resolve));
   const origin = `http://localhost:${server.address().port}`;
   t.after(() => { server.stop(); db.close(); rmSync(dataDir, { recursive: true }); });
@@ -262,6 +263,53 @@ test('marking the basket later fills in throws already tracked', async (t) => {
   await ann.call('PUT', '/api/entries', { ...key, userId: ann.id, kind: 'ctp', metres: null });
   await save({ pin: north(100) });
   assert.deepEqual(await marks(), [[bo.id, 18]]);
+});
+
+test('past throws stay private until the group layer asks', async (t) => {
+  const { join } = await setup(t);
+  const ann = await join('Ann');
+  const bo = await join('Bo');
+  const { id, holes, map } = await ann.state();
+  const course = { height: map.height, features: [], holes: holes.map((h, i) => ({ ...h, ctp: i === 0, ld: i === 0, ...(i === 0 && { pin: north(100) }) })) };
+  assert.equal((await ann.call('PUT', `/api/tournaments/${id}/course`, course)).status, 200);
+  const hole = (await ann.state()).holes[0];
+  await bo.call('PUT', '/api/shots', { userId: bo.id, round: 1, holeId: hole.id, spots: [north(0), north(60)] });
+  await ann.call('PUT', '/api/shots', { userId: ann.id, round: 1, holeId: hole.id, spots: [north(0), north(70)] });
+  const mine = (await ann.call('GET', `/api/history?t=${id}&hole=${hole.id}`)).body.throws;
+  assert.deepEqual(mine.map((s) => s.userId), [ann.id]);
+  assert.ok(!JSON.stringify(mine).includes('Bo'));
+  const group = (await ann.call('GET', `/api/history?t=${id}&hole=${hole.id}&group=1`)).body.throws;
+  assert.deepEqual(group.map((s) => s.userId).sort(), [ann.id, bo.id].sort());
+  assert.equal((await ann.state()).shots.every((s) => s.userId === ann.id), true);
+});
+
+test('wind is looked up for the course, using BoM in Australia', async (t) => {
+  clearWeatherCache();
+  const xml = `<product><observations>
+    <station wmo-id="94576" description="Brisbane" lat="-27.4808" lon="153.0389">
+      <period time-local="2026-12-31T08:20:00+10:00"><level>
+        <element type="gust_kmh">12</element><element type="wind_dir">N</element>
+        <element type="wind_dir_deg">10</element><element type="wind_spd_kmh">15</element>
+      </level></period></station></observations></product>`;
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes('IDQ60920.xml')) return { ok: true, text: async () => xml, json: async () => ({}) };
+    if (href.includes('IDQ60801.94576.json')) {
+      return { ok: true, json: async () => ({ observations: { data: [{ name: 'Brisbane', wmo: 94576, wind_dir: 'N', wind_spd_kmh: 15, gust_kmh: 12, local_date_time_full: '20261231080000' }] } }) };
+    }
+    return { ok: false, status: 404, text: async () => '', json: async () => ({}) };
+  };
+  const { join } = await setup(t, { fetchImpl });
+  const ann = await join('Ann');
+  const { id, holes, map } = await ann.state();
+  assert.equal((await ann.call('GET', `/api/wind?t=${id}`)).body.error != null, true);
+  const course = { height: map.height, features: [], holes: holes.map((h, i) => (i ? h : { ...h, pin: north(0) })) };
+  await ann.call('PUT', `/api/tournaments/${id}/course`, course);
+  const wind = (await ann.call('GET', `/api/wind?t=${id}`)).body;
+  assert.equal(wind.source, 'bom');
+  assert.equal(wind.speedKmh, 15);
+  assert.equal(wind.gustKmh, 12);
+  assert.equal(wind.station, 'Brisbane');
 });
 
 test('throws are private, and bad spots are refused', async (t) => {

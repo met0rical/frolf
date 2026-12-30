@@ -1,8 +1,9 @@
 import { html, useState } from '../../vendor/preact.js';
 import { competitions, distanceText, markText, toParText, whereabouts } from '../scoring.js';
 import { CourseMap } from '../course-map.js';
+import { HoleMap } from './hole-map.js';
 
-export function MapPage({ data }) {
+export function MapPage({ data, me }) {
   const { holes, event } = data;
   const [picked, setPicked] = useState(null);
   const hole = holes.find((h) => h.id === picked);
@@ -14,9 +15,11 @@ export function MapPage({ data }) {
   const average = played.length ? played.reduce((n, s) => n + s.strokes, 0) / played.length : null;
   const marks = hole ? ['ctp', 'ld'].filter((k) => hole[k]).map((k) => [k, competitions(data, k).find((c) => c.hole.id === hole.id).rows[0]]) : [];
   return html`<div class="map-grid">
-    <div class="map-frame"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${picked} selected=${picked} onSelect=${pick}
-      players=${event.status === 'live' ? whereabouts(data) : null}/>
-      ${hole && html`<button class="map-back" onClick=${() => setPicked(null)}>Show whole course</button>`}</div>
+    ${hole
+      ? html`<${HoleMap} data=${data} me=${me} hole=${hole} round=${event.currentRound} onSelect=${pick}
+          players=${event.status === 'live' ? whereabouts(data) : null} label=${`Map of hole ${hole.number}`}/>`
+      : html`<div class="map-frame"><${CourseMap} tournamentId=${data.id} map=${data.map} holes=${holes} focus=${picked} selected=${picked} onSelect=${pick}
+          players=${event.status === 'live' ? whereabouts(data) : null}/></div>`}
     <aside>
       ${hole
         ? html`<div class="tee-sign flat"><div class="tee-num">${hole.number}</div>

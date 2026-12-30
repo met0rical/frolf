@@ -45,7 +45,7 @@ export function Throws({ hole, round, me, units, spots, strokes }) {
   };
   const counts = [hole.ld && 'longest drive', hole.ctp && 'closest to the pin'].filter(Boolean).join(' and ');
   return html`<section class="panel throws-gps"><h2>Track your first throw</h2>
-    ${!tee && html`<p>For ${counts}. Tap at the tee, then again at your disc. Your browser will ask for your location: choose to allow it, with Precise Location on. It is only checked when you tap, and other players see distances, not where you were.</p>
+    ${!tee && html`<p>For ${counts}. Tap at the tee, then again at your disc. Your browser will ask for your location: choose to allow it, with Precise Location on. It is only checked when you tap. Other players see distances, unless someone turns on the group throw layer on the map.</p>
       <${LocateButton} key="tee" label="I'm at the tee" onSpot=${(spot) => save([spot])}/>`}
     ${tee && !disc && html`<p>Tee marked. Throw, then walk to your disc.</p>
       <${LocateButton} key="disc" label="I'm at my disc" onSpot=${(spot) => save([tee, spot])}/>
